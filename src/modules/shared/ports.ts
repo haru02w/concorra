@@ -31,6 +31,8 @@ export interface AppConfig {
   appUrl: string;
   demoMode: boolean;
   emailFrom: string;
+  /** Max characters of edital text sent to the model in one extraction. */
+  maxPromptChars: number;
 }
 
 /** Everything a service may depend on. */

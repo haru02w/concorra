@@ -8,9 +8,6 @@ import type { Analysis, Deps, PageText } from "../shared/ports";
 import { consumeQuota, loadOrg, releaseQuota, type Actor } from "../shared/context";
 import type { NotificationsService } from "../notifications/notifications.service";
 
-/** Max characters of edital text sent to the model in one extraction. */
-const MAX_PROMPT_CHARS = 600_000;
-
 function noticeVersion(updatedAtPncp: Date | null): string {
   return updatedAtPncp?.toISOString() ?? "unknown";
 }
@@ -106,7 +103,7 @@ export class AnalysisService {
     const pagesByFile = await this.deps.noticeFiles.loadPages(notice.id);
     const files = await this.deps.noticeFiles.listByNotice(notice.id);
     const pages: PageText[] = [];
-    let budget = MAX_PROMPT_CHARS;
+    let budget = this.deps.config.maxPromptChars;
     for (const file of files) {
       for (const [i, text] of (pagesByFile.get(file.id) ?? []).entries()) {
         if (budget <= 0) break;

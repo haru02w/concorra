@@ -199,9 +199,9 @@ Self-hosted on a single server (4 vCPU, 8 GB RAM, 2 TB disk) with Docker Compose
 | Auth | WorkOS AuthKit + Organizations |
 | Email | Resend |
 | Payments | AbacatePay |
-| LLM | Gemini, behind a provider-agnostic layer (e.g., Vercel AI SDK); model per task configurable via env |
-| Embeddings | Gemini embeddings, behind the same layer |
-| OCR | Gemini multimodal |
+| LLM | Provider-agnostic layer (Vercel AI SDK): Gemini or any OpenAI-compatible server (Ollama, vLLM, llama.cpp); provider and model per task via env |
+| Embeddings | Behind the same layer; must return 768 dims (e.g. Gemini `gemini-embedding-001`, Ollama `embeddinggemma`); `pnpm ai:reembed` after switching |
+| OCR | Multimodal model (Gemini or OpenAI-compatible); can be disabled (`OCR_PROVIDER=off`) |
 | Files | RustFS (S3 API), private bucket, short-lived presigned URLs |
 | Documents | Markdown templates → pandoc (DOCX) + pandoc/LaTeX (PDF), in `worker` |
 | Company data | BrasilAPI CNPJ |

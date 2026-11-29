@@ -4,6 +4,7 @@ import { limitFor, type LimitedMetric, MONTHLY_METRICS } from "@/domain/billing/
 import { canManage, type Organization, type Role } from "@/domain/organization/organization";
 import { UPLOAD_MAX_BYTES, UPLOAD_MIME_ALLOWLIST } from "@/domain/documents/document";
 import type { Deps, StoredFile } from "./ports";
+import { OcrUnavailableError } from "./gateways";
 
 /** The authenticated member acting inside an organization. */
 export interface Actor {
@@ -101,5 +102,10 @@ export async function readFileText(
     // Scanned PDFs have (almost) no text layer: < 10 chars per page on average.
     if (pages.length && textChars >= 10 * pages.length) return { pages, ocr: false };
   }
-  return { pages: await deps.ai.ocr({ bytes, mediaType: file.mime }), ocr: true };
+  try {
+    return { pages: await deps.ai.ocr({ bytes, mediaType: file.mime }), ocr: true };
+  } catch (error) {
+    if (error instanceof OcrUnavailableError) throw new ValidationError("PDF escaneado (sem camada de texto): OCR está desabilitado neste ambiente");
+    throw error;
+  }
 }

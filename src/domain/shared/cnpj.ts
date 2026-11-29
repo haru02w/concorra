@@ -27,7 +27,7 @@ export function isValidCnpj(value: string): boolean {
 /** Returns the 14-digit CNPJ or throws. */
 export function normalizeCnpj(value: string): string {
   const digits = onlyDigits(value);
-  if (!isValidCnpj(digits)) throw new ValidationError(`Invalid CNPJ: ${value}`);
+  if (!isValidCnpj(digits)) throw new ValidationError(`CNPJ inválido: ${value}`);
   return digits;
 }
 

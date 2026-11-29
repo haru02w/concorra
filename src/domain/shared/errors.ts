@@ -26,6 +26,16 @@ export class ValidationError extends DomainError {
   }
 }
 
+/** External company-data provider refused or failed the lookup (WAF block, rate limit, outage). */
+export class CompanyLookupError extends DomainError {
+  constructor(
+    readonly reason: "blocked" | "rate-limited" | "unavailable" | "timeout",
+    message: string,
+  ) {
+    super(message, `company_lookup_${reason}`);
+  }
+}
+
 export class LimitExceededError extends DomainError {
   constructor(
     readonly metric: string,

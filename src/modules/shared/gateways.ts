@@ -14,6 +14,14 @@ export interface Page<T> {
   page: number;
 }
 
+/** The configured AI provider has no vision model: scanned files cannot be read. */
+export class OcrUnavailableError extends Error {
+  constructor() {
+    super("OCR indisponível: nenhum provedor de visão configurado");
+    this.name = "OcrUnavailableError";
+  }
+}
+
 export interface PncpFile {
   sequencialDocumento: number;
   titulo: string;

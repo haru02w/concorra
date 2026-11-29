@@ -19,7 +19,7 @@ Hack Brasil 2026 · Track **Logística & Automação** · Full spec: [`docs/SPEC
 | | |
 |---|---|
 | **F1 Onboarding** | WorkOS AuthKit + organizations. CNPJ lookup via BrasilAPI. Profile with CNAEs, regions, value range and porte. Experience (atestados) is extracted by AI and embedded. |
-| **F2 Radar** | Scheduled PNCP ingestion for all of Brazil (open notices plus rectifications), with items and embeddings. Edital files are downloaded lazily, text is extracted per page, and scanned PDFs go through Gemini OCR. |
+| **F2 Radar** | Scheduled PNCP ingestion for all of Brazil (open notices plus rectifications), with items and embeddings. Edital files are downloaded lazily, text is extracted per page, and scanned PDFs go through the configured vision model (OCR can be disabled). |
 | **F3 Rules** | Keyword include/exclude, UF, município, modalidade, value range, órgão, semantic similarity to the profile and a minimum AI score. Delivered by email and in-app, immediately or as a daily digest. |
 | **F4 AI analysis** | Structured extraction where every fact carries a **citation** (file, page, verbatim excerpt). A deterministic validator checks each excerpt against the stored page text; failures are re-extracted once, then marked *unverified*. Also produces an explainable fit score, risks, a document gap list and a recommendation. |
 | **F5 Decision** | Participate or skip, with an optional reason. |
@@ -47,7 +47,8 @@ src/
       *.schemas.ts      zod request schemas
     shared/        Deps and ports (gateways, jobs), actor/quota/upload helpers
     services.ts    Wires every service on top of Deps
-  infrastructure/  Gateway adapters: Prisma client, PNCP, BrasilAPI, Gemini (AI SDK), RustFS (S3),
+  infrastructure/  Gateway adapters: Prisma client, PNCP, BrasilAPI, AI (Gemini or any
+                   OpenAI-compatible server, via the AI SDK), RustFS (S3),
                    Resend, AbacatePay, WorkOS, Google/Microsoft calendars, pandoc, pg-boss,
                    mock network, plus the composition root (container.ts)
   worker/          pg-boss worker: queue handlers (→ services) and cron schedules
@@ -60,7 +61,7 @@ There are two runtime services built from one codebase:
 - **web**: Next.js standalone. Handles UI, server actions and webhooks, and enqueues jobs.
 - **worker**: Node + pg-boss with pandoc/LaTeX. All long or external work runs here as small idempotent jobs.
 
-Data lives in **Postgres 18 + pgvector** (768-dim Gemini embeddings, HNSW cosine indexes). Files are stored in **RustFS** (S3 API).
+Data lives in **Postgres 18 + pgvector** (768-dim embeddings, HNSW cosine indexes). Files are stored in **RustFS** (S3 API).
 
 ## Local development
 
@@ -77,7 +78,24 @@ pnpm dev                           # http://localhost:3000 (web)
 pnpm worker:dev                    # jobs + schedules (separate terminal)
 ```
 
-With `DEMO_MODE=true`, open <http://localhost:3000/demo> to sign in as the seeded fictitious company. WorkOS is not needed for this. AI features need `GEMINI_API_KEY`. Any integration without credentials fails with a clear "not configured" error.
+With `DEMO_MODE=true`, open <http://localhost:3000/demo> to sign in as the seeded fictitious company. WorkOS is not needed for this. AI features need `GEMINI_API_KEY` or an OpenAI-compatible server (`OPENAI_COMPAT_BASE_URL`); see *AI provider* below. Any integration without credentials fails with a clear "not configured" error.
+
+### AI provider
+
+`CHAT_PROVIDER` and `EMBED_PROVIDER` select where each task runs:
+
+- `gemini` (default): uses `GEMINI_API_KEY`.
+- `openai-compatible`: any server that speaks the OpenAI API — Ollama, vLLM, llama.cpp, LM Studio. Set `OPENAI_COMPAT_BASE_URL` (e.g. `http://host:11434/v1`), `OPENAI_COMPAT_API_KEY`, `OPENAI_COMPAT_MODEL_CHAT` and `OPENAI_COMPAT_MODEL_EMBED`.
+
+The embedding model must return **768 dimensions** (e.g. `embeddinggemma`); other sizes need a migration of the `vector(768)` columns. After switching the embedding model, run `pnpm ai:reembed` — vectors from different models are not comparable.
+
+When `CHAT_PROVIDER=openai-compatible` with a small local model, the edital is
+split into short chunks: each chunk is extracted with a compact prompt and the
+facts are merged with page-accurate citations. Other text tasks have their
+prompts bounded to 380 characters so the model does not stall. This trades some
+global context for reliability on models with small context windows.
+
+`OCR_PROVIDER` controls scanned PDFs: `gemini`, `openai-compatible` (with `OPENAI_COMPAT_MODEL_OCR`) or `off` (scanned files are skipped). `AI_MAX_PROMPT_CHARS` caps the edital text per extraction; lower it for small local context windows.
 
 ### Mock mode (no API keys)
 

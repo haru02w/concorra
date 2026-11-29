@@ -9,7 +9,7 @@ const bool = z
   .optional()
   .transform((v) => v === "true" || v === "1");
 
-const schema = z.object({
+const baseSchema = z.object({
   DATABASE_URL: z.string().min(1),
   APP_URL: z.string().url().default("http://localhost:3000"),
   /** Secret for token encryption and demo sessions (≥ 32 chars). */
@@ -30,6 +30,12 @@ const schema = z.object({
     .optional()
     .transform((v) => v !== "false"),
 
+  /** Which provider runs each AI task: `gemini` or any OpenAI-compatible server. */
+  CHAT_PROVIDER: z.preprocess((v) => (typeof v === "string" && v.trim() ? v.trim() : "gemini"), z.enum(["gemini", "openai-compatible"])),
+  EMBED_PROVIDER: z.preprocess((v) => (typeof v === "string" && v.trim() ? v.trim() : "gemini"), z.enum(["gemini", "openai-compatible"])),
+  /** `off` disables OCR: scanned files are skipped instead of sent to a vision model. */
+  OCR_PROVIDER: z.preprocess((v) => (typeof v === "string" && v.trim() ? v.trim() : "gemini"), z.enum(["gemini", "openai-compatible", "off"])),
+
   GEMINI_API_KEY: optional,
   GEMINI_MODEL_EXTRACT: optional,
   GEMINI_MODEL_CLASSIFY: optional,
@@ -37,6 +43,16 @@ const schema = z.object({
   GEMINI_MODEL_VERIFY: optional,
   GEMINI_MODEL_OCR: optional,
   GEMINI_MODEL_EMBED: optional,
+
+  /** Base URL of an OpenAI-compatible server, e.g. http://host:11434/v1 (Ollama). */
+  OPENAI_COMPAT_BASE_URL: optional,
+  OPENAI_COMPAT_API_KEY: optional,
+  OPENAI_COMPAT_MODEL_CHAT: optional,
+  OPENAI_COMPAT_MODEL_EMBED: optional,
+  OPENAI_COMPAT_MODEL_OCR: optional,
+
+  /** Max characters of edital text sent to the model in one extraction (default 600k). */
+  AI_MAX_PROMPT_CHARS: optional.transform((v) => (v ? Number(v) : 600_000)).pipe(z.number().int().min(1000)),
 
   RESEND_API_KEY: optional,
   RESEND_WEBHOOK_SECRET: optional,
@@ -73,8 +89,16 @@ const schema = z.object({
   E2E_PORT: optional.transform((v) => (v ? Number(v) : 3123)).pipe(z.number().int()),
 });
 
+const schema = baseSchema.refine(
+  (env) =>
+    env.MOCK_EXTERNAL ||
+    ![env.CHAT_PROVIDER, env.EMBED_PROVIDER, env.OCR_PROVIDER].includes("openai-compatible") ||
+    !!env.OPENAI_COMPAT_BASE_URL,
+  { path: ["OPENAI_COMPAT_BASE_URL"], message: "required when CHAT_PROVIDER, EMBED_PROVIDER or OCR_PROVIDER is openai-compatible" },
+);
+
 /** Variables `next build` needs: it runs without runtime secrets (e.g. in the Docker build). */
-const buildSchema = schema.pick({ NEXT_DIST_DIR: true });
+const buildSchema = baseSchema.pick({ NEXT_DIST_DIR: true });
 
 export type Env = z.infer<typeof schema>;
 

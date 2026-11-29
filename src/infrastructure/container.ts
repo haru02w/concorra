@@ -1,7 +1,7 @@
 import { WorkOS } from "@workos-inc/node";
 import type { PgBoss } from "pg-boss";
 import type { Deps, PaymentGateway } from "@/modules/shared/ports";
-import { createGeminiAiGateway } from "./ai/gemini-gateway";
+import { createAiGateway } from "./ai/factory";
 import { JsZipArchiver } from "./archive/jszip-archiver";
 import { BrasilApiCompanyLookup } from "./brasilapi/brasilapi";
 import { GoogleCalendarProvider } from "./calendar/google";
@@ -72,18 +72,7 @@ export function createContainer(role: "web" | "worker", env: Env = loadEnv()): C
   const outbox = mock ? new MockOutbox(db) : null;
   const mockFetch = outbox ? createMockFetch({ appUrl: env.APP_URL, outbox, pdfText }) : undefined;
 
-  const geminiModels = {
-    ...(env.GEMINI_MODEL_EXTRACT && { extract: env.GEMINI_MODEL_EXTRACT }),
-    ...(env.GEMINI_MODEL_CLASSIFY && { classify: env.GEMINI_MODEL_CLASSIFY }),
-    ...(env.GEMINI_MODEL_DRAFT && { draft: env.GEMINI_MODEL_DRAFT }),
-    ...(env.GEMINI_MODEL_VERIFY && { verify: env.GEMINI_MODEL_VERIFY }),
-    ...(env.GEMINI_MODEL_OCR && { ocr: env.GEMINI_MODEL_OCR }),
-    ...(env.GEMINI_MODEL_EMBED && { embed: env.GEMINI_MODEL_EMBED }),
-  };
-  const ai =
-    mock || env.GEMINI_API_KEY
-      ? createGeminiAiGateway({ apiKey: mock ? "mock-gemini-key" : env.GEMINI_API_KEY!, models: geminiModels, fetch: mockFetch })
-      : unconfigured<Deps["ai"]>("Gemini", "GEMINI_API_KEY");
+  const ai = createAiGateway(env, mockFetch) ?? unconfigured<Deps["ai"]>("AI", "GEMINI_API_KEY or OPENAI_COMPAT_BASE_URL");
 
   const payments: PaymentGateway = mock
     ? new AbacatePayGateway({
@@ -124,7 +113,7 @@ export function createContainer(role: "web" | "worker", env: Env = loadEnv()): C
       : new ConsoleMailer();
 
   const deps: Deps = {
-    config: { appUrl: env.APP_URL, demoMode: env.DEMO_MODE, emailFrom: env.EMAIL_FROM },
+    config: { appUrl: env.APP_URL, demoMode: env.DEMO_MODE, emailFrom: env.EMAIL_FROM, maxPromptChars: env.AI_MAX_PROMPT_CHARS },
     clock: { now: () => new Date() },
     ...createRepositories(db),
     pncp: new PncpHttpGateway(mockFetch ? { fetch: mockFetch, minGapMs: 0 } : {}),

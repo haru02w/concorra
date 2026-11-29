@@ -4,6 +4,7 @@ import { NotFoundError } from "@/domain/shared/errors";
 import { chunkText, maskPersonalData } from "@/domain/shared/text";
 import { l2normalize } from "@/domain/shared/vector";
 import type { Deps, NoticeSearch, NoticeUpsert } from "../shared/ports";
+import { OcrUnavailableError } from "../shared/gateways";
 import type { Actor } from "../shared/context";
 
 /** How far ahead to look for open notices (proposal deadline). */
@@ -127,8 +128,15 @@ export class NoticesService {
         let pages = await this.deps.pdfText.extractPages(download.bytes);
         let ocr = false;
         if (pages.join("").replace(/\s/g, "").length < 10 * Math.max(1, pages.length)) {
-          pages = await this.deps.ai.ocr({ bytes: download.bytes, mediaType: PDF });
-          ocr = true;
+          try {
+            pages = await this.deps.ai.ocr({ bytes: download.bytes, mediaType: PDF });
+            ocr = true;
+          } catch (error) {
+            // OCR disabled: keep the file listed (link only) instead of failing the whole ingestion.
+            if (!(error instanceof OcrUnavailableError)) throw error;
+            console.warn(`[notices] OCR indisponível, ignorando texto de ${file.titulo}`);
+            pages = [];
+          }
         }
         // Demo mode (Hack Brasil 6.9): never show real people's names/CPFs from editais.
         if (this.deps.config.demoMode) pages = pages.map(maskPersonalData);
