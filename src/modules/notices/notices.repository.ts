@@ -26,6 +26,8 @@ export interface NoticeRepository {
   listItems(noticeId: string): Promise<NoticeItem[]>;
   replaceItems(noticeId: string, items: NoticeItem[], embeddings: number[][] | null): Promise<void>;
   setEmbedding(noticeId: string, embedding: number[]): Promise<void>;
+  /** True when the stored embedding is missing (e.g. a previous attempt failed). */
+  needsEmbedding(noticeId: string): Promise<boolean>;
   /** Cosine similarity between notice and org profile embeddings, null if either is missing. */
   similarityToOrg(noticeId: string, organizationId: string): Promise<number | null>;
   search(params: NoticeSearch): Promise<{ rows: (Notice & { similarity: number | null })[]; total: number }>;
@@ -141,20 +143,27 @@ export class PrismaNoticeRepository implements NoticeRepository {
     });
   }
   async replaceItems(noticeId: string, items: NoticeItem[], embeddings: number[][] | null) {
-    await this.db.$transaction(async (tx) => {
-      await tx.noticeItem.deleteMany({ where: { noticeId } });
-      if (!items.length) return;
-      await tx.noticeItem.createMany({ data: items.map((i) => ({ ...i, noticeId })) });
-      if (embeddings) {
-        for (const [idx, item] of items.entries()) {
-          if (!embeddings[idx]) continue;
-          await tx.$executeRaw`UPDATE "NoticeItem" SET embedding = ${toPgVector(embeddings[idx])}::vector WHERE "noticeId" = ${noticeId} AND "numeroItem" = ${item.numeroItem}`;
+    await this.db.$transaction(
+      async (tx) => {
+        await tx.noticeItem.deleteMany({ where: { noticeId } });
+        if (!items.length) return;
+        await tx.noticeItem.createMany({ data: items.map((i) => ({ ...i, noticeId })) });
+        if (embeddings) {
+          for (const [idx, item] of items.entries()) {
+            if (!embeddings[idx]) continue;
+            await tx.$executeRaw`UPDATE "NoticeItem" SET embedding = ${toPgVector(embeddings[idx])}::vector WHERE "noticeId" = ${noticeId} AND "numeroItem" = ${item.numeroItem}`;
+          }
         }
-      }
-    });
+      },
+      { timeout: 60_000, maxWait: 10_000 },
+    );
   }
   async setEmbedding(noticeId: string, embedding: number[]) {
     await this.db.$executeRaw`UPDATE "Notice" SET embedding = ${toPgVector(embedding)}::vector WHERE id = ${noticeId}`;
+  }
+  async needsEmbedding(noticeId: string) {
+    const rows = await this.db.$queryRaw<{ needs: boolean }[]>`SELECT embedding IS NULL AS needs FROM "Notice" WHERE id = ${noticeId}`;
+    return rows[0]?.needs ?? false;
   }
   async similarityToOrg(noticeId: string, organizationId: string) {
     const rows = await this.db.$queryRaw<{ similarity: number | null }[]>`
@@ -223,13 +232,16 @@ export class PrismaNoticeFileRepository implements NoticeFileRepository {
     ]);
   }
   async saveChunks(fileId: string, chunks: { page: number; text: string; embedding: number[] }[]) {
-    await this.db.$transaction(async (tx) => {
-      await tx.noticeChunk.deleteMany({ where: { noticeFileId: fileId } });
-      for (const c of chunks) {
-        await tx.$executeRaw`INSERT INTO "NoticeChunk" (id, "noticeFileId", page, text, embedding)
-          VALUES (${crypto.randomUUID()}, ${fileId}, ${c.page}, ${c.text.replaceAll("\u0000", "")}, ${toPgVector(c.embedding)}::vector)`;
-      }
-    });
+    await this.db.$transaction(
+      async (tx) => {
+        await tx.noticeChunk.deleteMany({ where: { noticeFileId: fileId } });
+        for (const c of chunks) {
+          await tx.$executeRaw`INSERT INTO "NoticeChunk" (id, "noticeFileId", page, text, embedding)
+            VALUES (${crypto.randomUUID()}, ${fileId}, ${c.page}, ${c.text.replaceAll("\u0000", "")}, ${toPgVector(c.embedding)}::vector)`;
+        }
+      },
+      { timeout: 60_000, maxWait: 10_000 },
+    );
   }
   async loadPages(noticeId: string) {
     const rows = await this.db.noticePage.findMany({ where: { file: { noticeId } }, orderBy: [{ noticeFileId: "asc" }, { page: "asc" }] });
