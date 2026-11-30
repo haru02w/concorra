@@ -13,6 +13,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { AutoRefresh } from "@/web/components/auto-refresh";
 import { formatDateTime, formatMoney } from "@/web/components/format";
+import { PinButton } from "@/web/components/pin-button";
 import { StatusBadge } from "@/web/components/status-badge";
 import { getServices } from "@/web/server/container";
 import { orNotFound } from "@/web/server/page";
@@ -27,7 +28,7 @@ export default async function NoticePage({ params }: { params: Promise<{ id: str
   const { id } = await params;
   const { actor } = await requireActor();
   const services = getServices();
-  const { notice, items, files } = await orNotFound(services.notices.openNotice(actor, id));
+  const { notice, items, files, pinned } = await orNotFound(services.notices.openNotice(actor, id));
   const [analysis, bid] = await Promise.all([services.analysis.findLatestAnalysis(actor, notice.id), services.bids.findBidForNotice(actor, notice.id)]);
   const pncpUrl = `https://pncp.gov.br/app/editais/${notice.orgaoCnpj}/${notice.ano}/${notice.sequencial}`;
 
@@ -38,7 +39,10 @@ export default async function NoticePage({ params }: { params: Promise<{ id: str
         <Link href="/radar" className="text-sm text-muted-foreground hover:underline">
           ← Radar
         </Link>
-        <h1 className="text-xl font-semibold tracking-tight">{notice.objeto}</h1>
+        <div className="flex items-start justify-between gap-3">
+          <h1 className="text-xl font-semibold tracking-tight">{notice.objeto}</h1>
+          <PinButton noticeId={notice.id} pinned={pinned} className="shrink-0" />
+        </div>
         <div className="flex flex-wrap gap-2">
           <Badge variant="outline">{notice.modalidadeNome}</Badge>
           {notice.situacao && <Badge variant="secondary">{notice.situacao}</Badge>}

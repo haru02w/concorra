@@ -175,13 +175,36 @@ export class NoticesService {
   }
 
   /** Opening a notice triggers lazy file ingestion (F2). */
-  async openNotice(_actor: Actor, noticeId: string) {
+  async openNotice(actor: Actor, noticeId: string) {
     const notice = await this.deps.notices.findById(noticeId);
     if (!notice) throw new NotFoundError("Notice", noticeId);
-    const [items, files] = await Promise.all([this.deps.notices.listItems(noticeId), this.deps.noticeFiles.listByNotice(noticeId)]);
+    const [items, files, pinned] = await Promise.all([
+      this.deps.notices.listItems(noticeId),
+      this.deps.noticeFiles.listByNotice(noticeId),
+      this.deps.notices.pinnedIds(actor.organizationId, [noticeId]),
+    ]);
     if (!notice.filesIngestedAt) {
       await this.deps.jobs.enqueue("notice.ingest-files", { noticeId }, { singletonKey: noticeId });
     }
-    return { notice, items, files };
+    return { notice, items, files, pinned: pinned.has(noticeId) };
+  }
+
+  /** Any member can pin; pins are shared by the whole organization. */
+  async pinNotice(actor: Actor, noticeId: string) {
+    const notice = await this.deps.notices.findById(noticeId);
+    if (!notice) throw new NotFoundError("Notice", noticeId);
+    await this.deps.notices.pin(actor.organizationId, noticeId, actor.userId);
+  }
+
+  async unpinNotice(actor: Actor, noticeId: string) {
+    await this.deps.notices.unpin(actor.organizationId, noticeId);
+  }
+
+  async listPinned(actor: Actor) {
+    return this.deps.notices.listPinned(actor.organizationId);
+  }
+
+  async pinnedIds(actor: Actor, noticeIds: string[]) {
+    return this.deps.notices.pinnedIds(actor.organizationId, noticeIds);
   }
 }

@@ -24,3 +24,16 @@ export const getNotice = withActor<{ id: string }>(async ({ actor, params }) => 
   const [latest, bid] = await Promise.all([analysis.findLatestAnalysis(actor, params.id), bids.findBidForNotice(actor, params.id)]);
   return { ...view, analysis: latest, bid };
 });
+
+/** Notices pinned by the organization (shared by every member). */
+export const listPinned = withActor(async ({ actor }) => ({ pinned: await getServices().notices.listPinned(actor) }));
+
+/** PUT pins a notice for the organization; idempotent. */
+export const pinNotice = withActor<{ id: string }>(async ({ actor, params }) => {
+  await getServices().notices.pinNotice(actor, params.id);
+});
+
+/** DELETE unpins a notice; idempotent. */
+export const unpinNotice = withActor<{ id: string }>(async ({ actor, params }) => {
+  await getServices().notices.unpinNotice(actor, params.id);
+});

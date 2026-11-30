@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 import { daysUntil, formatDate, formatMoney } from "@/web/components/format";
+import { PinButton } from "@/web/components/pin-button";
 import { getServices } from "@/web/server/container";
 import { requireActor } from "@/web/server/session";
 
@@ -19,9 +20,15 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 const param = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 
+const TABS = [
+  { key: "matches", label: "Para você", href: "/radar" },
+  { key: "search", label: "Buscar", href: "/radar?tab=search" },
+  { key: "pinned", label: "Fixadas", href: "/radar?tab=pinned" },
+] as const;
+
 export default async function RadarPage({ searchParams }: { searchParams: SearchParams }) {
   const sp = await searchParams;
-  const tab = param(sp.tab) === "search" ? "search" : "matches";
+  const tab = TABS.find((t) => t.key === param(sp.tab))?.key ?? "matches";
   return (
     <div className="space-y-6">
       <div>
@@ -29,10 +36,7 @@ export default async function RadarPage({ searchParams }: { searchParams: Search
         <p className="text-sm text-muted-foreground">Licitações abertas no PNCP, filtradas pelas suas regras e ordenadas pela afinidade com a sua empresa.</p>
       </div>
       <nav className="flex gap-1 border-b">
-        {[
-          { key: "matches", label: "Para você", href: "/radar" },
-          { key: "search", label: "Buscar", href: "/radar?tab=search" },
-        ].map((t) => (
+        {TABS.map((t) => (
           <Link
             key={t.key}
             href={t.href}
@@ -45,7 +49,7 @@ export default async function RadarPage({ searchParams }: { searchParams: Search
           </Link>
         ))}
       </nav>
-      {tab === "matches" ? <Matches /> : <Search sp={sp} />}
+      {tab === "matches" ? <Matches /> : tab === "pinned" ? <Pinned /> : <Search sp={sp} />}
     </div>
   );
 }
@@ -63,25 +67,29 @@ function Deadline({ date }: { date: Date | null }) {
   );
 }
 
-function NoticeRow({ notice, extra }: { notice: Notice; extra?: React.ReactNode }) {
+function NoticeRow({ notice, pinned, extra }: { notice: Notice; pinned: boolean; extra?: React.ReactNode }) {
+  // The pin button sits beside the link, not inside it: a <button> inside an <a> is invalid HTML.
   return (
-    <Link href={`/radar/${notice.id}`} className="block rounded-xl ring-1 ring-foreground/10 transition-colors hover:bg-muted/40">
-      <div className="space-y-2 p-4">
-        <div className="line-clamp-2 font-medium">{notice.objeto}</div>
-        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-          <span>{notice.orgaoNome}</span>
-          <span>
-            {notice.municipioNome ?? "—"}/{notice.uf ?? "—"}
-          </span>
-          <span>{notice.modalidadeNome}</span>
-          <span>Valor estimado: {formatMoney(notice.valorEstimado)}</span>
-          <span>
-            Encerramento: <Deadline date={notice.dataEncerramento} />
-          </span>
+    <div className="relative">
+      <Link href={`/radar/${notice.id}`} className="block rounded-xl ring-1 ring-foreground/10 transition-colors hover:bg-muted/40">
+        <div className="space-y-2 p-4 pr-12">
+          <div className="line-clamp-2 font-medium">{notice.objeto}</div>
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            <span>{notice.orgaoNome}</span>
+            <span>
+              {notice.municipioNome ?? "—"}/{notice.uf ?? "—"}
+            </span>
+            <span>{notice.modalidadeNome}</span>
+            <span>Valor estimado: {formatMoney(notice.valorEstimado)}</span>
+            <span>
+              Encerramento: <Deadline date={notice.dataEncerramento} />
+            </span>
+          </div>
+          {extra && <div className="flex flex-wrap gap-2">{extra}</div>}
         </div>
-        {extra && <div className="flex flex-wrap gap-2">{extra}</div>}
-      </div>
-    </Link>
+      </Link>
+      <PinButton noticeId={notice.id} pinned={pinned} compact className="absolute top-3 right-3" />
+    </div>
   );
 }
 
@@ -92,7 +100,8 @@ function Affinity({ similarity }: { similarity: number | null }) {
 
 async function Matches() {
   const { actor } = await requireActor();
-  const matches = await getServices().rules.listMatches(actor, 50);
+  const services = getServices();
+  const matches = await services.rules.listMatches(actor, 50);
   if (!matches.length) {
     return (
       <Card>
@@ -117,17 +126,56 @@ async function Matches() {
       </Card>
     );
   }
+  const pinned = await services.notices.pinnedIds(actor, matches.map((m) => m.notice.id));
   return (
     <div className="space-y-3">
       {matches.map((m) => (
         <NoticeRow
           key={m.id}
           notice={m.notice}
+          pinned={pinned.has(m.notice.id)}
           extra={
             <>
               <Badge variant="outline">Regra: {m.ruleName}</Badge>
               <Affinity similarity={m.similarity} />
               {m.status === "pending_score" && <Badge variant="secondary">aguardando análise</Badge>}
+            </>
+          }
+        />
+      ))}
+    </div>
+  );
+}
+
+async function Pinned() {
+  const { actor } = await requireActor();
+  const pinned = await getServices().notices.listPinned(actor);
+  if (!pinned.length) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>Nenhuma licitação fixada</CardTitle>
+          <CardDescription>
+            Use o ícone de alfinete em &quot;Para você&quot;, em &quot;Buscar&quot; ou na página da licitação para fixá-la aqui. As licitações fixadas
+            são compartilhadas com toda a organização e continuam aqui até alguém desafixar.
+          </CardDescription>
+        </CardHeader>
+      </Card>
+    );
+  }
+  return (
+    <div className="space-y-3">
+      {pinned.map((p) => (
+        <NoticeRow
+          key={p.notice.id}
+          notice={p.notice}
+          pinned
+          extra={
+            <>
+              <Badge variant="outline">
+                Fixada por {p.pinnedBy} em {formatDate(p.pinnedAt)}
+              </Badge>
+              <Affinity similarity={p.similarity} />
             </>
           }
         />
@@ -146,7 +194,8 @@ async function Search({ sp }: { sp: Record<string, string | string[] | undefined
   // Checkbox: absent on first visit → default on; the hidden "f" field marks a submitted form.
   const openOnly = param(sp.f) ? param(sp.open) === "1" : true;
   const page = Math.max(1, Number(param(sp.page)) || 1);
-  const { rows, total } = await getServices().notices.searchNotices(actor, {
+  const services = getServices();
+  const { rows, total } = await services.notices.searchNotices(actor, {
     query: query || undefined,
     uf: uf || undefined,
     modalidadeId: modalidade ? Number(modalidade) : undefined,
@@ -154,6 +203,7 @@ async function Search({ sp }: { sp: Record<string, string | string[] | undefined
     page,
     pageSize: PAGE_SIZE,
   });
+  const pinned = await services.notices.pinnedIds(actor, rows.map((n) => n.id));
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const pageHref = (p: number) => {
     const qs = new URLSearchParams({ tab: "search", f: "1", q: query, uf, modalidade, open: openOnly ? "1" : "", page: String(p) });
@@ -205,7 +255,7 @@ async function Search({ sp }: { sp: Record<string, string | string[] | undefined
       {rows.length ? (
         <div className="space-y-3">
           {rows.map((n) => (
-            <NoticeRow key={n.id} notice={n} extra={<Affinity similarity={n.similarity} />} />
+            <NoticeRow key={n.id} notice={n} pinned={pinned.has(n.id)} extra={<Affinity similarity={n.similarity} />} />
           ))}
         </div>
       ) : (
