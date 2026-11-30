@@ -22,8 +22,10 @@ export function toPncpDate(date: Date): string {
 /** PNCP returns local Brasília timestamps without offset, e.g. 2026-11-11T23:59:00. */
 export function parsePncpDateTime(value: string | null | undefined): Date | null {
   if (!value) return null;
-  if (/[zZ]|[+-]\d{2}:?\d{2}$/.test(value)) return new Date(value);
-  const date = new Date(`${value.length === 10 ? `${value}T00:00:00` : value}-03:00`);
+  // Anchored: free text from the model ("10 de dezembro") must not pass as a "Z" timestamp.
+  const date = /(?:[zZ]|[+-]\d{2}:?\d{2})$/.test(value)
+    ? new Date(value)
+    : new Date(`${value.length === 10 ? `${value}T00:00:00` : value}-03:00`);
   return Number.isNaN(date.getTime()) ? null : date;
 }
 

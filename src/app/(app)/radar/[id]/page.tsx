@@ -428,7 +428,11 @@ function Quote({ citation, fileName }: { citation: Citation | null; fileName: (i
 function display(value: unknown, date: boolean): string {
   if (value === null || value === undefined || value === "") return "—";
   if (typeof value === "boolean") return value ? "Sim" : "Não";
-  if (date && typeof value === "string") return formatDateTime(parsePncpDateTime(value)) || value;
+  if (date && typeof value === "string") {
+    // Show the model's raw text when it is not a parseable date (e.g. "a definir").
+    const parsed = parsePncpDateTime(value);
+    return parsed ? formatDateTime(parsed) : value;
+  }
   return String(value);
 }
 
