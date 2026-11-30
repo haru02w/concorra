@@ -26,10 +26,13 @@ export class NoticesService {
   /**
    * Upserts a notice; when new or changed, refreshes items and embeddings and
    * schedules rule matching. Returns whether it changed.
+   *
+   * A notice saved by a run whose embedding failed is repaired on the next run,
+   * even though its content did not change.
    */
   async processNotice(data: NoticeUpsert): Promise<boolean> {
     const { notice, changed } = await this.deps.notices.upsert(data);
-    if (!changed) return false;
+    if (!changed && !(await this.deps.notices.needsEmbedding(notice.id))) return false;
     const items = await this.deps.pncp.getItems(notice).catch(() => []);
     const texts = [noticeSearchText(notice, items), ...items.map((i) => i.descricao)];
     const embeddings = (await this.deps.ai.embed(texts, "document")).map(l2normalize);
@@ -52,7 +55,12 @@ export class NoticesService {
       const result = await this.deps.pncp.listOpenNotices({ dataFinal, page, pageSize: PAGE_SIZE });
       for (const data of result.data) {
         processed++;
-        if (await this.processNotice(data)) changed++;
+        // One bad edital (PNCP hiccup, provider timeout) must not abort the whole page.
+        try {
+          if (await this.processNotice(data)) changed++;
+        } catch (error) {
+          console.warn(`[notices] falha ao processar ${data.numeroControlePNCP}:`, error instanceof Error ? error.message : error);
+        }
       }
       page = page >= result.totalPages ? 1 : page + 1;
       await this.deps.kv.set("pncp.open.page", String(page));
@@ -77,7 +85,11 @@ export class NoticesService {
           const tracked = await this.deps.notices.findByControle(data.numeroControlePNCP);
           const open = data.dataEncerramento !== null && data.dataEncerramento.getTime() > now.getTime();
           if (!tracked && !open) continue;
-          if (await this.processNotice(data)) changed++;
+          try {
+            if (await this.processNotice(data)) changed++;
+          } catch (error) {
+            console.warn(`[notices] falha ao processar ${data.numeroControlePNCP}:`, error instanceof Error ? error.message : error);
+          }
         }
         if (page >= result.totalPages) break;
       }
@@ -163,13 +175,36 @@ export class NoticesService {
   }
 
   /** Opening a notice triggers lazy file ingestion (F2). */
-  async openNotice(_actor: Actor, noticeId: string) {
+  async openNotice(actor: Actor, noticeId: string) {
     const notice = await this.deps.notices.findById(noticeId);
     if (!notice) throw new NotFoundError("Notice", noticeId);
-    const [items, files] = await Promise.all([this.deps.notices.listItems(noticeId), this.deps.noticeFiles.listByNotice(noticeId)]);
+    const [items, files, pinned] = await Promise.all([
+      this.deps.notices.listItems(noticeId),
+      this.deps.noticeFiles.listByNotice(noticeId),
+      this.deps.notices.pinnedIds(actor.organizationId, [noticeId]),
+    ]);
     if (!notice.filesIngestedAt) {
       await this.deps.jobs.enqueue("notice.ingest-files", { noticeId }, { singletonKey: noticeId });
     }
-    return { notice, items, files };
+    return { notice, items, files, pinned: pinned.has(noticeId) };
+  }
+
+  /** Any member can pin; pins are shared by the whole organization. */
+  async pinNotice(actor: Actor, noticeId: string) {
+    const notice = await this.deps.notices.findById(noticeId);
+    if (!notice) throw new NotFoundError("Notice", noticeId);
+    await this.deps.notices.pin(actor.organizationId, noticeId, actor.userId);
+  }
+
+  async unpinNotice(actor: Actor, noticeId: string) {
+    await this.deps.notices.unpin(actor.organizationId, noticeId);
+  }
+
+  async listPinned(actor: Actor) {
+    return this.deps.notices.listPinned(actor.organizationId);
+  }
+
+  async pinnedIds(actor: Actor, noticeIds: string[]) {
+    return this.deps.notices.pinnedIds(actor.organizationId, noticeIds);
   }
 }

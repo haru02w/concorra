@@ -104,6 +104,22 @@ describe("company journey", () => {
     expect(detail.data.files[0].pageCount).toBe(5);
   });
 
+  it("pins notices for the whole organization", async () => {
+    expect((await owner.get("/api/v1/notices/pinned")).data.pinned).toEqual([]);
+    expect((await owner.put(`/api/v1/notices/${noticeId}/pin`, {})).status).toBe(204);
+    expect((await owner.put(`/api/v1/notices/${noticeId}/pin`, {})).status).toBe(204); // idempotent
+    const { data } = await owner.get("/api/v1/notices/pinned");
+    expect(data.pinned).toHaveLength(1);
+    expect(data.pinned[0].notice.id).toBe(noticeId);
+    expect(data.pinned[0].pinnedBy).toBe("Owner E2E");
+    expect((await owner.get(`/api/v1/notices/${noticeId}`)).data.pinned).toBe(true);
+    expect((await owner.put("/api/v1/notices/missing-notice/pin", {})).status).toBe(404);
+
+    expect((await owner.delete(`/api/v1/notices/${noticeId}/pin`)).status).toBe(204);
+    expect((await owner.get("/api/v1/notices/pinned")).data.pinned).toEqual([]);
+    expect((await owner.put(`/api/v1/notices/${noticeId}/pin`, {})).status).toBe(204); // stays pinned for the isolation check
+  });
+
   it("blocks bid packs on Free, upgrades through the AbacatePay checkout", async () => {
     const blocked = await owner.post(`/api/v1/notices/${noticeId}/decision`, { decision: "participate" });
     expect(blocked.status).toBe(402);
@@ -245,6 +261,8 @@ describe("company journey", () => {
     expect((await intruder.get(`/api/files/${pdfFileId}`)).status).toBe(404);
     expect((await intruder.get(`/api/bids/${bidId}/zip`)).status).toBe(404);
     expect((await intruder.get(`/api/v1/notices/${noticeId}/analysis`)).status).toBe(404);
+    expect((await intruder.get("/api/v1/notices/pinned")).data.pinned).toEqual([]);
+    expect((await intruder.get(`/api/v1/notices/${noticeId}`)).data.pinned).toBe(false);
     const { data } = await owner.get(`/api/v1/bids/${bidId}`);
     expect((await intruder.post(`/api/v1/generated-documents/${data.documents[0].id}/approve`)).status).toBe(404);
   });

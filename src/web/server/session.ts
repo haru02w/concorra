@@ -92,8 +92,17 @@ export async function setActiveOrganization(session: Session, organization: Orga
     const member = await getContainer().services.auth.isMember(organization.id, session.user.id);
     if (!member) throw new ForbiddenError("Not a member of this organization");
   }
-  if (session.kind === "local") await setLocalSession({ u: session.user.id, o: organization.id, d: session.demo });
-  else await refreshSession({ organizationId: organization.workosOrgId, ensureSignedIn: true });
+  if (session.kind === "local") {
+    await setLocalSession({ u: session.user.id, o: organization.id, d: session.demo });
+    return;
+  }
+  // The organization and membership are already persisted in our database, which is the
+  // source of truth. A failed token refresh must not turn onboarding/switching into a 500.
+  try {
+    await refreshSession({ organizationId: organization.workosOrgId, ensureSignedIn: true });
+  } catch (error) {
+    console.warn(`[session] WorkOS token refresh failed for organization ${organization.id}:`, error);
+  }
 }
 
 /** Switches organization and redirects (server actions). */

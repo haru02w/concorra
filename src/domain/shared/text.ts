@@ -14,8 +14,12 @@ export function tokenize(value: string): string[] {
     .filter((t) => t.length > 1);
 }
 
-/** Splits text into chunks of roughly `size` characters on paragraph/sentence boundaries. */
-export function chunkText(text: string, size = 1500, overlap = 200): string[] {
+/**
+ * Splits text into chunks of roughly `size` characters on paragraph/sentence
+ * boundaries. Defaults stay under the embedding request budget (UTF-8 bytes),
+ * otherwise the tail of every chunk would be truncated before embedding.
+ */
+export function chunkText(text: string, size = 400, overlap = 80): string[] {
   const clean = text.replace(/\s+\n/g, "\n").trim();
   if (!clean) return [];
   if (clean.length <= size) return [clean];

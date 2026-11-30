@@ -11,7 +11,7 @@ export const QUEUE_OPTIONS: Partial<Record<JobName, QueueOptions>> = {
   "notify.digest": { policy: "singleton", retryLimit: 2 },
   "docs.expiry-watch": { policy: "singleton", retryLimit: 2 },
   "notice.ingest-files": { expireInSeconds: 1800 },
-  "analysis.run": { expireInSeconds: 1200 },
+  "analysis.run": { expireInSeconds: 1200, retryLimit: 1 },
   "bid.build-pack": { expireInSeconds: 3600 },
   "bid.render-doc": { expireInSeconds: 600 },
 };

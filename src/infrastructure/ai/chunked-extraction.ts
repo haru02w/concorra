@@ -41,7 +41,35 @@ const listField = z.unknown().transform((value) => {
   return values.map((item) => (typeof item === "string" ? item : JSON.stringify(item)));
 });
 
-export const DATOS_SCHEMA = z.object({
+/** Accent-, case- and separator-insensitive form of a key: "Impugnação" and "impugnacao" match. */
+const canonicalKey = (key: string) =>
+  key
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]/gi, "")
+    .toLowerCase();
+
+/**
+ * The base model writes keys the Portuguese way ("impugnação", "sessão") or
+ * drops some of them. Map keys back to the schema's spelling and fill missing
+ * ones with null (coerced to "" / []), so one sloppy key does not fail the chunk.
+ */
+function looseObject<S extends z.ZodRawShape>(shape: S) {
+  const keys = Object.keys(shape);
+  const byCanonical = new Map(keys.map((key) => [canonicalKey(key), key]));
+  return z.preprocess((value) => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+    const out: Record<string, unknown> = {};
+    for (const [key, field] of Object.entries(value)) {
+      const target = byCanonical.get(canonicalKey(key)) ?? key;
+      if (!(target in out) || out[target] == null || out[target] === "") out[target] = field;
+    }
+    for (const key of keys) if (!(key in out)) out[key] = null;
+    return out;
+  }, z.object(shape));
+}
+
+export const DATOS_SCHEMA = looseObject({
   objeto: textField,
   abertura: textField,
   impugnacao: textField,
@@ -49,13 +77,13 @@ export const DATOS_SCHEMA = z.object({
   sessao: textField,
   portal: textField,
 });
-export const EXIGENCIAS_SCHEMA = z.object({
+export const EXIGENCIAS_SCHEMA = looseObject({
   requirements: listField,
   declarations: listField,
   annexModels: listField,
   lots: listField,
 });
-export const CLAUSULAS_SCHEMA = z.object({
+export const CLAUSULAS_SCHEMA = looseObject({
   guarantee: textField,
   visitaTecnica: textField,
   samples: textField,

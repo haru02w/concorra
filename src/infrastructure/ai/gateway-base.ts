@@ -5,7 +5,7 @@ import { OcrUnavailableError } from "@/modules/shared/gateways";
 import type { NoticeExtraction } from "@/domain/analysis/extraction";
 import type { VerificationIssue } from "@/domain/bid/bid";
 import { EMBEDDING_DIMENSIONS } from "@/domain/shared/vector";
-import { CHAT_TIMEOUT_MS, EMBED_MAX_CHARS_PER_REQUEST, EMBED_MAX_INPUT_CHARS, EMBED_MAX_INPUTS_PER_REQUEST, EMBED_TIMEOUT_MS, planEmbedBatches } from "./embed-batcher";
+import { CHAT_TIMEOUT_MS, EMBED_MAX_BYTES_PER_REQUEST, EMBED_MAX_INPUT_BYTES, EMBED_MAX_INPUTS_PER_REQUEST, EMBED_TIMEOUT_MS, planEmbedBatches, truncateUtf8 } from "./embed-batcher";
 import * as P from "./prompts";
 import * as S from "./schemas";
 
@@ -89,7 +89,9 @@ export abstract class BaseAiGateway implements AiGateway {
           output: Output.object({ schema }),
           providerOptions: this.chatOptions(),
           temperature: 0,
-          maxOutputTokens: 8192,
+          // Focused schemas need a few hundred tokens, not thousands: an 8k
+          // budget on a base model burns the GPU and causes schema drift.
+          maxOutputTokens: 1024,
           maxRetries: 0,
           abortSignal: AbortSignal.timeout(this.chatTimeoutMs),
         });
@@ -119,9 +121,9 @@ export abstract class BaseAiGateway implements AiGateway {
 
   async embed(texts: string[], purpose: "document" | "query"): Promise<number[][]> {
     if (!texts.length) return [];
-    const values = texts.map((text) => text.slice(0, EMBED_MAX_INPUT_CHARS));
+    const values = texts.map((text) => truncateUtf8(text, EMBED_MAX_INPUT_BYTES));
     const out: number[][] = [];
-    const groups = planEmbedBatches(values, { maxChars: EMBED_MAX_CHARS_PER_REQUEST, maxInputs: EMBED_MAX_INPUTS_PER_REQUEST });
+    const groups = planEmbedBatches(values, { maxBytes: EMBED_MAX_BYTES_PER_REQUEST, maxInputs: EMBED_MAX_INPUTS_PER_REQUEST });
     for (const [i, group] of groups.entries()) {
       // Give the small remote embedding model room between requests: bursts make it stall.
       if (i) await new Promise((resolve) => setTimeout(resolve, 150));

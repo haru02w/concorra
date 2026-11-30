@@ -18,6 +18,13 @@ export interface NoticeSearch {
   pageSize: number;
 }
 
+export interface PinnedNoticeRow {
+  notice: Notice;
+  similarity: number | null;
+  pinnedAt: Date;
+  pinnedBy: string;
+}
+
 export interface NoticeRepository {
   /** Insert or update by numeroControlePNCP; `changed` is false when updatedAtPncp did not move. */
   upsert(data: NoticeUpsert): Promise<{ notice: Notice; created: boolean; changed: boolean }>;
@@ -26,10 +33,19 @@ export interface NoticeRepository {
   listItems(noticeId: string): Promise<NoticeItem[]>;
   replaceItems(noticeId: string, items: NoticeItem[], embeddings: number[][] | null): Promise<void>;
   setEmbedding(noticeId: string, embedding: number[]): Promise<void>;
+  /** True when the stored embedding is missing (e.g. a previous attempt failed). */
+  needsEmbedding(noticeId: string): Promise<boolean>;
   /** Cosine similarity between notice and org profile embeddings, null if either is missing. */
   similarityToOrg(noticeId: string, organizationId: string): Promise<number | null>;
   search(params: NoticeSearch): Promise<{ rows: (Notice & { similarity: number | null })[]; total: number }>;
   markFilesIngested(noticeId: string, at: Date): Promise<void>;
+  /** Pins a notice for the whole organization; pinning twice is a no-op. */
+  pin(organizationId: string, noticeId: string, userId: string): Promise<void>;
+  unpin(organizationId: string, noticeId: string): Promise<void>;
+  /** Subset of `noticeIds` pinned by the organization. */
+  pinnedIds(organizationId: string, noticeIds: string[]): Promise<Set<string>>;
+  /** Open notices first (closest deadline), then closed ones; newest pin breaks ties. */
+  listPinned(organizationId: string): Promise<PinnedNoticeRow[]>;
 }
 
 export interface NoticeFileRepository {
@@ -141,20 +157,27 @@ export class PrismaNoticeRepository implements NoticeRepository {
     });
   }
   async replaceItems(noticeId: string, items: NoticeItem[], embeddings: number[][] | null) {
-    await this.db.$transaction(async (tx) => {
-      await tx.noticeItem.deleteMany({ where: { noticeId } });
-      if (!items.length) return;
-      await tx.noticeItem.createMany({ data: items.map((i) => ({ ...i, noticeId })) });
-      if (embeddings) {
-        for (const [idx, item] of items.entries()) {
-          if (!embeddings[idx]) continue;
-          await tx.$executeRaw`UPDATE "NoticeItem" SET embedding = ${toPgVector(embeddings[idx])}::vector WHERE "noticeId" = ${noticeId} AND "numeroItem" = ${item.numeroItem}`;
+    await this.db.$transaction(
+      async (tx) => {
+        await tx.noticeItem.deleteMany({ where: { noticeId } });
+        if (!items.length) return;
+        await tx.noticeItem.createMany({ data: items.map((i) => ({ ...i, noticeId })) });
+        if (embeddings) {
+          for (const [idx, item] of items.entries()) {
+            if (!embeddings[idx]) continue;
+            await tx.$executeRaw`UPDATE "NoticeItem" SET embedding = ${toPgVector(embeddings[idx])}::vector WHERE "noticeId" = ${noticeId} AND "numeroItem" = ${item.numeroItem}`;
+          }
         }
-      }
-    });
+      },
+      { timeout: 60_000, maxWait: 10_000 },
+    );
   }
   async setEmbedding(noticeId: string, embedding: number[]) {
     await this.db.$executeRaw`UPDATE "Notice" SET embedding = ${toPgVector(embedding)}::vector WHERE id = ${noticeId}`;
+  }
+  async needsEmbedding(noticeId: string) {
+    const rows = await this.db.$queryRaw<{ needs: boolean }[]>`SELECT embedding IS NULL AS needs FROM "Notice" WHERE id = ${noticeId}`;
+    return rows[0]?.needs ?? false;
   }
   async similarityToOrg(noticeId: string, organizationId: string) {
     const rows = await this.db.$queryRaw<{ similarity: number | null }[]>`
@@ -193,6 +216,41 @@ export class PrismaNoticeRepository implements NoticeRepository {
   async markFilesIngested(noticeId: string, at: Date) {
     await this.db.notice.update({ where: { id: noticeId }, data: { filesIngestedAt: at } });
   }
+  async pin(organizationId: string, noticeId: string, userId: string) {
+    await this.db.pinnedNotice.upsert({
+      where: { organizationId_noticeId: { organizationId, noticeId } },
+      create: { organizationId, noticeId, pinnedById: userId },
+      update: {},
+    });
+  }
+  async unpin(organizationId: string, noticeId: string) {
+    await this.db.pinnedNotice.deleteMany({ where: { organizationId, noticeId } });
+  }
+  async pinnedIds(organizationId: string, noticeIds: string[]) {
+    if (!noticeIds.length) return new Set<string>();
+    const rows = await this.db.pinnedNotice.findMany({ where: { organizationId, noticeId: { in: noticeIds } }, select: { noticeId: true } });
+    return new Set(rows.map((r) => r.noticeId));
+  }
+  async listPinned(organizationId: string) {
+    const rows = await this.db.$queryRaw<(Notice & { similarity: number | null; pinnedAt: Date; pinnedBy: string })[]>`
+      SELECT n.id, n."numeroControlePNCP", n."orgaoCnpj", n."orgaoNome", n.ano, n.sequencial, n."numeroCompra", n.processo,
+             n.objeto, n."informacaoComplementar", n."modalidadeId", n."modalidadeNome", n."modoDisputa", n.situacao,
+             n."valorEstimado", n.uf, n."municipioIbge", n."municipioNome", n."unidadeNome", n."dataPublicacao",
+             n."dataAbertura", n."dataEncerramento", n."linkSistemaOrigem", n."linkProcessoEletronico", n."updatedAtPncp",
+             n."filesIngestedAt",
+             CASE WHEN n.embedding IS NOT NULL AND o."profileEmbedding" IS NOT NULL
+                  THEN 1 - (n.embedding <=> o."profileEmbedding") END AS similarity,
+             p."createdAt" AS "pinnedAt", COALESCE(u.name, u.email) AS "pinnedBy"
+      FROM "PinnedNotice" p
+      JOIN "Notice" n ON n.id = p."noticeId"
+      JOIN "Organization" o ON o.id = p."organizationId"
+      JOIN "User" u ON u.id = p."pinnedById"
+      WHERE p."organizationId" = ${organizationId}
+      ORDER BY (n."dataEncerramento" > now()) DESC NULLS LAST,
+               CASE WHEN n."dataEncerramento" > now() THEN n."dataEncerramento" END ASC,
+               p."createdAt" DESC`;
+    return rows.map((r) => ({ notice: toNotice(r), similarity: r.similarity, pinnedAt: r.pinnedAt, pinnedBy: r.pinnedBy }));
+  }
 }
 
 export class PrismaNoticeFileRepository implements NoticeFileRepository {
@@ -223,13 +281,16 @@ export class PrismaNoticeFileRepository implements NoticeFileRepository {
     ]);
   }
   async saveChunks(fileId: string, chunks: { page: number; text: string; embedding: number[] }[]) {
-    await this.db.$transaction(async (tx) => {
-      await tx.noticeChunk.deleteMany({ where: { noticeFileId: fileId } });
-      for (const c of chunks) {
-        await tx.$executeRaw`INSERT INTO "NoticeChunk" (id, "noticeFileId", page, text, embedding)
-          VALUES (${crypto.randomUUID()}, ${fileId}, ${c.page}, ${c.text.replaceAll("\u0000", "")}, ${toPgVector(c.embedding)}::vector)`;
-      }
-    });
+    await this.db.$transaction(
+      async (tx) => {
+        await tx.noticeChunk.deleteMany({ where: { noticeFileId: fileId } });
+        for (const c of chunks) {
+          await tx.$executeRaw`INSERT INTO "NoticeChunk" (id, "noticeFileId", page, text, embedding)
+            VALUES (${crypto.randomUUID()}, ${fileId}, ${c.page}, ${c.text.replaceAll("\u0000", "")}, ${toPgVector(c.embedding)}::vector)`;
+        }
+      },
+      { timeout: 60_000, maxWait: 10_000 },
+    );
   }
   async loadPages(noticeId: string) {
     const rows = await this.db.noticePage.findMany({ where: { file: { noticeId } }, orderBy: [{ noticeFileId: "asc" }, { page: "asc" }] });

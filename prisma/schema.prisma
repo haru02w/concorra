@@ -48,6 +48,7 @@ model Organization {
   subscription  Subscription?
   usage         UsageCounter[]
   calendars     CalendarConnection[]
+  pins          PinnedNotice[]
 }
 
 model User {
@@ -59,6 +60,7 @@ model User {
 
   memberships Membership[]
   calendars   CalendarConnection[]
+  pins        PinnedNotice[]
 }
 
 model Membership {
@@ -127,6 +129,7 @@ model Notice {
   matches  Match[]
   analyses Analysis[]
   bids     Bid[]
+  pins     PinnedNotice[]
 
   @@index([dataEncerramento])
   @@index([uf])
@@ -222,6 +225,20 @@ model Rule {
 
   @@index([organizationId])
   @@index([active])
+}
+
+/// Notice pinned by an organization; shared by every member until someone unpins it.
+model PinnedNotice {
+  organizationId String
+  noticeId       String
+  pinnedById     String
+  createdAt      DateTime     @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  notice         Notice       @relation(fields: [noticeId], references: [id], onDelete: Cascade)
+  pinnedBy       User         @relation(fields: [pinnedById], references: [id], onDelete: Cascade)
+
+  @@id([organizationId, noticeId])
+  @@index([organizationId, createdAt])
 }
 
 model Match {

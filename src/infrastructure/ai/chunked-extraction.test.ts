@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chunkCitation, mergeChunkResults, normalizeDate, splitPages, type ChunkResult } from "./chunked-extraction";
+import { CLAUSULAS_SCHEMA, chunkCitation, DATOS_SCHEMA, mergeChunkResults, normalizeDate, splitPages, type ChunkResult } from "./chunked-extraction";
 
 const page = { fileId: "f1", fileName: "edital.pdf", page: 2, text: "Objeto: cadeiras. Abertura: 10/12/2026. Habilitação: CND e FGTS." };
 
@@ -14,6 +14,18 @@ describe("splitPages", () => {
 
   it("skips empty pages", () => {
     expect(splitPages([{ ...page, text: "   " }])).toEqual([]);
+  });
+});
+
+describe("pass schemas", () => {
+  it("accept accented keys from the model (qwen writes \"impugnação\", \"sessão\")", () => {
+    const parsed = DATOS_SCHEMA.parse({ objeto: "limpeza", abertura: "", "impugnação": "01/12/2026", esclarecimentos: "", "sessão": "", portal: "" });
+    expect(parsed).toEqual({ objeto: "limpeza", abertura: "", impugnacao: "01/12/2026", esclarecimentos: "", sessao: "", portal: "" });
+  });
+
+  it("match keys ignoring case and separators, and fill missing ones", () => {
+    const parsed = CLAUSULAS_SCHEMA.parse({ Visita_Tecnica: "obrigatória", risks: "prazo curto" });
+    expect(parsed).toEqual({ guarantee: "", visitaTecnica: "obrigatória", samples: "", penalties: "", meEpp: "", risks: ["prazo curto"] });
   });
 });
 

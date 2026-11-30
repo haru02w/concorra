@@ -40,9 +40,11 @@ Every error has the body `{ "error": { "code", "message", … } }`.
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/notices?q&uf&modalidadeId&openOnly&page&pageSize` | *org* · Ranked by affinity with the profile |
+| GET | `/notices/pinned` | *org* · Notices pinned by the organization, open ones first (closest deadline) |
 | GET | `/notices/{id}` | *org* · Items, files, latest analysis and bid. The first open triggers file ingestion |
 | GET · POST | `/notices/{id}/analysis` | *org* · POST body `{ force? }` → 202. Quota-limited, runs in the worker |
 | POST | `/notices/{id}/decision` | *org* · Body `{ decision: "participate" \| "skip", reason? }`. Participating builds the bid pack |
+| PUT · DELETE | `/notices/{id}/pin` | *org* · Pins or unpins the notice for the whole organization → 204. Idempotent, any member |
 | GET | `/matches` | *org* · Rule matches |
 | GET · POST | `/rules` | *org* |
 | GET · PUT · DELETE | `/rules/{id}` | *org* |
