@@ -137,10 +137,24 @@ It runs the full journey over HTTP: onboarding, rules, PNCP sync, matches and em
 See [`.env.example`](.env.example). It covers:
 
 - Postgres, RustFS/S3 and Gemini
-- WorkOS: create an owner role and set `WORKOS_ROLE_OWNER`; the redirect URI is `/callback`
+- WorkOS: create an owner role and set `WORKOS_ROLE_OWNER`; register the public callback URL (`${APP_URL}/callback`) in the dashboard. Behind a tunnel, `APP_URL` must be the tunnel URL, not `localhost`.
 - Resend
 - AbacatePay: `pnpm billing:products` creates the monthly products and prints their ids
 - Google and Microsoft OAuth apps, with redirect `/api/calendar/{google|microsoft}/callback`
+
+#### Serving through a tunnel
+
+When the app is reached through a public URL (ngrok, reverse proxy), `APP_URL` must be that URL — not `localhost`. Everything derived from it (auth callbacks, links in emails, billing return URLs, calendar redirects, secure cookies) follows automatically, but the external providers still need the **public** URIs registered:
+
+- WorkOS (same environment as your API key): redirect URI `${APP_URL}/callback` (default), sign-out URI `${APP_URL}` (default), and sign-in endpoint `${APP_URL}/sign-in`.
+- Google Cloud / Microsoft Entra: `${APP_URL}/api/calendar/google/callback` and `${APP_URL}/api/calendar/microsoft/callback`.
+- Webhooks below: point each provider at `https://<public-host>/api/webhooks/...`.
+
+Two extra gotchas:
+
+- `NEXT_PUBLIC_WORKOS_REDIRECT_URI` is inlined at build time. If you serve a production build (`next start`), rebuild after changing it. The app passes `APP_URL` explicitly at runtime, so the inlined value is only a fallback.
+- Presigned downloads use `S3_PUBLIC_ENDPOINT`, falling back to `S3_ENDPOINT` (`http://localhost:9000`). Set a publicly reachable S3 URL, otherwise download links break in the browser.
+- On the ngrok free plan a browser warning page appears before HTML; users must click through once per domain (7-day cookie). API/webhook traffic is unaffected.
 
 Webhook endpoints:
 

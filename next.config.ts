@@ -1,7 +1,19 @@
 import type { NextConfig } from "next";
 import { loadBuildEnv } from "./src/infrastructure/config/env";
 
+/** Dev-only origin allowlist: derive it from APP_URL so tunnels work without hardcoding a host. */
+function allowedDevOrigins(): string[] {
+  const appUrl = process.env.APP_URL;
+  if (!appUrl) return [];
+  try {
+    return [new URL(appUrl).host];
+  } catch {
+    return [];
+  }
+}
+
 const nextConfig: NextConfig = {
+  allowedDevOrigins: allowedDevOrigins(),
   output: "standalone",
   // Lets the e2e suite run its own server next to `pnpm dev`.
   distDir: loadBuildEnv().NEXT_DIST_DIR,
