@@ -7,6 +7,9 @@ import type { AiModels } from "./gateway-base";
 import { createGeminiAiGateway, DEFAULT_GEMINI_MODELS } from "./gemini-gateway";
 import { createOpenAiCompatibleAiGateway, DEFAULT_OPENAI_COMPAT_MODELS } from "./openai-compatible-gateway";
 import { SplitAiGateway } from "./split-gateway";
+import { installAiWarningFilter } from "./warnings";
+
+installAiWarningFilter();
 
 type Provider = "gemini" | "openai-compatible";
 

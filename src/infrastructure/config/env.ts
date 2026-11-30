@@ -52,7 +52,7 @@ const baseSchema = z.object({
   OPENAI_COMPAT_MODEL_OCR: optional,
 
   /** Max characters of edital text sent to the model in one extraction (default 600k). */
-  AI_MAX_PROMPT_CHARS: optional.transform((v) => (v ? Number(v) : 600_000)).pipe(z.number().int().min(1000)),
+  AI_MAX_PROMPT_CHARS: optional.transform((v) => (v ? Number(v) : 15_000)).pipe(z.number().int().min(1000)),
 
   RESEND_API_KEY: optional,
   RESEND_WEBHOOK_SECRET: optional,
